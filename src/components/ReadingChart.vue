@@ -45,10 +45,27 @@ function buildOption(data: ReadingsResponse): echarts.EChartsOption {
   const hasLeft  = data.series.some(s => leftMetrics.includes(s.metric))
   const hasRight = data.series.some(s => rightMetrics.includes(s.metric))
 
-  const yAxis = []
-  if (hasLeft)  yAxis.push({ type: 'value', position: 'left',  axisLine: { show: false }, splitLine: { lineStyle: { color: '#2a2d3e' } }, axisLabel: { color: '#8892a0' } })
-  if (hasRight) yAxis.push({ type: 'value', position: 'right', axisLine: { show: false }, splitLine: { show: false }, axisLabel: { color: '#8892a0' } })
-  if (!hasLeft && !hasRight) yAxis.push({ type: 'value' })
+  const yAxis: NonNullable<echarts.EChartsOption['yAxis']> = [
+    ...(hasLeft
+      ? [{
+          type: 'value' as const,
+          position: 'left' as const,
+          axisLine: { show: false },
+          splitLine: { lineStyle: { color: '#2a2d3e' } },
+          axisLabel: { color: '#8892a0' },
+        }]
+      : []),
+    ...(hasRight
+      ? [{
+          type: 'value' as const,
+          position: 'right' as const,
+          axisLine: { show: false },
+          splitLine: { show: false },
+          axisLabel: { color: '#8892a0' },
+        }]
+      : []),
+    ...(!hasLeft && !hasRight ? [{ type: 'value' as const }] : []),
+  ]
 
   return {
     backgroundColor: 'transparent',
@@ -71,7 +88,7 @@ function buildOption(data: ReadingsResponse): echarts.EChartsOption {
     },
     grid: { left: 50, right: hasRight ? 50 : 20, top: 50, bottom: 50 },
     xAxis: {
-      type: 'time',
+      type: 'time' as const,
       min: data.from,
       max: data.to,
       axisLine: { lineStyle: { color: '#2a2d3e' } },
@@ -81,10 +98,16 @@ function buildOption(data: ReadingsResponse): echarts.EChartsOption {
     yAxis,
     series,
     dataZoom: [
-      { type: 'inside', xAxisIndex: 0 },
-      { type: 'slider', xAxisIndex: 0, height: 24, bottom: 8,
-        fillerColor: 'rgba(79,156,249,0.15)', borderColor: '#2a2d3e',
-        textStyle: { color: '#8892a0' } },
+      { type: 'inside' as const, xAxisIndex: 0 },
+      {
+        type: 'slider' as const,
+        xAxisIndex: 0,
+        height: 24,
+        bottom: 8,
+        fillerColor: 'rgba(79,156,249,0.15)',
+        borderColor: '#2a2d3e',
+        textStyle: { color: '#8892a0' },
+      },
     ],
   }
 }
