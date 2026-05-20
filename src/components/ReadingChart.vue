@@ -21,9 +21,73 @@ const METRIC_ZH: Record<string, string> = {
   temperature: '温度', humidity: '湿度', co2: 'CO₂', tvoc: 'TVOC',
 }
 
+const VALUE_AXIS_BASE = {
+  type: 'value' as const,
+  axisLine: { show: false },
+  axisLabel: { color: '#8892a0' },
+}
+
+/** Map metric → yAxis index; axes are built only for metrics present in data. */
+function buildYAxes(data: ReadingsResponse) {
+  const metrics = new Set(data.series.map(s => s.metric))
+  const hasTemp = metrics.has('temperature')
+  const hasHum = metrics.has('humidity')
+  const hasGas = metrics.has('co2') || metrics.has('tvoc')
+
+  const yAxis: NonNullable<echarts.EChartsOption['yAxis']> = []
+  const metricIndex: Record<string, number> = {}
+  let rightAxisCount = 0
+
+  if (hasTemp) {
+    metricIndex.temperature = yAxis.length
+    yAxis.push({
+      ...VALUE_AXIS_BASE,
+      position: 'left',
+      name: '°C',
+      nameTextStyle: { color: '#8892a0', fontSize: 11 },
+      splitLine: { lineStyle: { color: '#2a2d3e' } },
+    })
+  }
+
+  if (hasHum) {
+    metricIndex.humidity = yAxis.length
+    const onRight = hasTemp || hasGas
+    if (onRight) rightAxisCount++
+    yAxis.push({
+      ...VALUE_AXIS_BASE,
+      position: onRight ? 'right' : 'left',
+      name: '%RH',
+      nameTextStyle: { color: '#8892a0', fontSize: 11 },
+      splitLine: { show: !onRight, lineStyle: { color: '#2a2d3e' } },
+    })
+  }
+
+  if (hasGas) {
+    const idx = yAxis.length
+    metricIndex.co2 = idx
+    metricIndex.tvoc = idx
+    rightAxisCount++
+    yAxis.push({
+      ...VALUE_AXIS_BASE,
+      position: 'right',
+      name: '气体',
+      nameTextStyle: { color: '#8892a0', fontSize: 11 },
+      offset: hasHum ? 52 : 0,
+      splitLine: { show: false },
+    })
+  }
+
+  if (yAxis.length === 0) {
+    yAxis.push({ type: 'value' })
+  }
+
+  return { yAxis, metricIndex, rightAxisCount }
+}
+
 function buildOption(data: ReadingsResponse): echarts.EChartsOption {
   const totalPoints = data.series.reduce((n, s) => n + s.points.length, 0)
   const sparse = totalPoints <= 20
+  const { yAxis, metricIndex, rightAxisCount } = buildYAxes(data)
 
   const series = data.series.map((s, i) => ({
     name: `${s.deviceKey} ${METRIC_ZH[s.metric] ?? s.metric}(${s.unit})`,
@@ -36,36 +100,8 @@ function buildOption(data: ReadingsResponse): echarts.EChartsOption {
     lineStyle: { width: sparse ? 2 : 2, color: PALETTE[i % PALETTE.length] },
     itemStyle: { color: PALETTE[i % PALETTE.length] },
     data: s.points.map(p => [p.t, p.v]),
-    yAxisIndex: getYAxisIndex(s.metric),
+    yAxisIndex: metricIndex[s.metric] ?? 0,
   }))
-
-  // Build up to 2 y-axes (left: temperature/humidity, right: co2/tvoc)
-  const leftMetrics  = ['temperature', 'humidity']
-  const rightMetrics = ['co2', 'tvoc']
-  const hasLeft  = data.series.some(s => leftMetrics.includes(s.metric))
-  const hasRight = data.series.some(s => rightMetrics.includes(s.metric))
-
-  const yAxis: NonNullable<echarts.EChartsOption['yAxis']> = [
-    ...(hasLeft
-      ? [{
-          type: 'value' as const,
-          position: 'left' as const,
-          axisLine: { show: false },
-          splitLine: { lineStyle: { color: '#2a2d3e' } },
-          axisLabel: { color: '#8892a0' },
-        }]
-      : []),
-    ...(hasRight
-      ? [{
-          type: 'value' as const,
-          position: 'right' as const,
-          axisLine: { show: false },
-          splitLine: { show: false },
-          axisLabel: { color: '#8892a0' },
-        }]
-      : []),
-    ...(!hasLeft && !hasRight ? [{ type: 'value' as const }] : []),
-  ]
 
   return {
     backgroundColor: 'transparent',
@@ -86,7 +122,12 @@ function buildOption(data: ReadingsResponse): echarts.EChartsOption {
       textStyle: { color: '#8892a0', fontSize: 11 },
       top: 4,
     },
-    grid: { left: 50, right: hasRight ? 50 : 20, top: 50, bottom: 50 },
+    grid: {
+      left: 56,
+      right: rightAxisCount >= 2 ? 88 : rightAxisCount === 1 ? 56 : 24,
+      top: 50,
+      bottom: 50,
+    },
     xAxis: {
       type: 'time' as const,
       min: data.from,
@@ -110,10 +151,6 @@ function buildOption(data: ReadingsResponse): echarts.EChartsOption {
       },
     ],
   }
-}
-
-function getYAxisIndex(metric: string): number {
-  return ['co2', 'tvoc'].includes(metric) ? 1 : 0
 }
 
 function renderChart() {
