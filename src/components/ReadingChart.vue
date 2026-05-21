@@ -32,11 +32,26 @@ function buildYAxes(data: ReadingsResponse) {
   const metrics = new Set(data.series.map(s => s.metric))
   const hasTemp = metrics.has('temperature')
   const hasHum = metrics.has('humidity')
-  const hasGas = metrics.has('co2') || metrics.has('tvoc')
+  const hasCo2 = metrics.has('co2')
+  const hasTvoc = metrics.has('tvoc')
 
   const yAxis: NonNullable<echarts.EChartsOption['yAxis']> = []
   const metricIndex: Record<string, number> = {}
   let rightAxisCount = 0
+
+  const pushRightAxis = (name: string) => {
+    const offset = rightAxisCount * 52
+    rightAxisCount++
+    yAxis.push({
+      ...VALUE_AXIS_BASE,
+      position: 'right',
+      name,
+      nameTextStyle: { color: '#8892a0', fontSize: 11 },
+      offset,
+      splitLine: { show: false },
+    })
+    return yAxis.length - 1
+  }
 
   if (hasTemp) {
     metricIndex.temperature = yAxis.length
@@ -51,7 +66,7 @@ function buildYAxes(data: ReadingsResponse) {
 
   if (hasHum) {
     metricIndex.humidity = yAxis.length
-    const onRight = hasTemp || hasGas
+    const onRight = hasTemp || hasCo2 || hasTvoc
     if (onRight) rightAxisCount++
     yAxis.push({
       ...VALUE_AXIS_BASE,
@@ -62,19 +77,12 @@ function buildYAxes(data: ReadingsResponse) {
     })
   }
 
-  if (hasGas) {
-    const idx = yAxis.length
-    metricIndex.co2 = idx
-    metricIndex.tvoc = idx
-    rightAxisCount++
-    yAxis.push({
-      ...VALUE_AXIS_BASE,
-      position: 'right',
-      name: '气体',
-      nameTextStyle: { color: '#8892a0', fontSize: 11 },
-      offset: hasHum ? 52 : 0,
-      splitLine: { show: false },
-    })
+  // CO₂(ppm) 与 TVOC(ppb) 量级差大，必须分轴，否则合并查询时 TVOC 会贴在 0 附近看不见
+  if (hasCo2) {
+    metricIndex.co2 = pushRightAxis('CO₂ ppm')
+  }
+  if (hasTvoc) {
+    metricIndex.tvoc = pushRightAxis('TVOC ppb')
   }
 
   if (yAxis.length === 0) {
@@ -124,7 +132,7 @@ function buildOption(data: ReadingsResponse): echarts.EChartsOption {
     },
     grid: {
       left: 56,
-      right: rightAxisCount >= 2 ? 88 : rightAxisCount === 1 ? 56 : 24,
+      right: rightAxisCount >= 3 ? 120 : rightAxisCount >= 2 ? 88 : rightAxisCount === 1 ? 56 : 24,
       top: 50,
       bottom: 50,
     },

@@ -73,6 +73,7 @@
         </div>
         <div v-else class="hint-box ok">
           已加载 {{ pointCount }} 个数据点（{{ chartData.series.length }} 条曲线）
+          <span style="margin-left:8px">· {{ seriesSummary }}</span>
           <span v-if="pointCount <= 3" style="margin-left:8px;color:var(--warn)">
             · 数据较少，建议粒度选「分钟」或继续上报
           </span>
@@ -105,9 +106,19 @@ const chartData = ref<ReadingsResponse | null>(null)
 
 const pointCount = computed(() => {
   if (!chartData.value) return 0
-  const counts = chartData.value.series.map(s => s.points.length)
-  return counts.length ? Math.max(...counts) : 0
+  return chartData.value.series.reduce((n, s) => n + s.points.length, 0)
 })
+
+const seriesSummary = computed(() => {
+  if (!chartData.value?.series.length) return ''
+  return chartData.value.series
+    .map(s => `${METRIC_ZH[s.metric] ?? s.metric}:${s.points.length}`)
+    .join(' · ')
+})
+
+const METRIC_ZH: Record<string, string> = {
+  temperature: '温度', humidity: '湿度', co2: 'CO₂', tvoc: 'TVOC',
+}
 
 function setPreset(hours: number) {
   const gran = hours <= 2 ? 'minute' : hours <= 48 ? 'hour' : 'day'
@@ -138,14 +149,20 @@ async function query() {
     })
 
     const pts = data.series.reduce((n, s) => n + s.points.length, 0)
-    // 聚合结果太少时，自动改用原始明细接口（每条上报一个点）
-    if (pts <= 3) {
+    const requested = (form.value.metrics || 'temperature,humidity,co2,tvoc')
+      .split(',').map(s => s.trim()).filter(Boolean)
+    const missingMetric = requested.some(m =>
+      !data.series.some(s => s.metric === m && s.points.length > 0),
+    )
+    // 聚合点太少、或 min/max 某指标无点时，回退到原始明细
+    if (pts <= 3 || missingMetric) {
       const raw = await getReadings({
         ...p,
         fields: form.value.aggregate,
         limit: 5000,
       })
-      if (raw.series.reduce((n, s) => n + s.points.length, 0) > pts) {
+      const rawPts = raw.series.reduce((n, s) => n + s.points.length, 0)
+      if (rawPts > pts || missingMetric) {
         data = raw
       }
     }
